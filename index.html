@@ -90,24 +90,62 @@ input.bad{border-color:var(--bad)}
   header{padding:8px 12px}
   .brand{width:100%;justify-content:center}
   .brand img{height:auto;width:100%;max-width:300px}
-  .loginwrap{grid-template-columns:1fr;margin:auto;border-radius:12px}
-  .hero{padding:22px 20px 0;gap:10px}
-  .hero .herologo{display:none}
-  .hero h2{font-size:clamp(24px,7.4vw,32px);margin:0}
-  .hero p{font-size:14px;opacity:.9;max-width:none}
-  .road{margin:6px -20px 0}
-  .formcard{padding:14px 16px 16px}
-  .formcard h1{font-size:19px}
+
+  /* ---- Login HP: satu layar, logo di dalam kartu navy ---- */
+  body[data-v=login]{background:#070d18}
+  body[data-v=login] header{display:none}
+  body[data-v=login] main{padding:12px}
+  .loginwrap{
+    display:grid;grid-template-columns:1fr;
+    grid-template-rows:auto auto auto 1fr auto;
+    min-height:calc(100dvh - 24px);
+    margin:0;border-radius:18px;background:var(--navy);box-shadow:none
+  }
+  .hero{display:contents}
+  .hero .herologo{display:block;grid-row:1;width:calc(100% - 36px);max-height:54px;object-fit:contain;object-position:left center;margin:16px 18px 0}
+  .hero h2{
+    grid-row:2;font-family:"Inter","Segoe UI",system-ui,sans-serif;font-stretch:100%;font-weight:800;
+    font-size:clamp(22px,7vw,30px);line-height:1.15;margin:clamp(8px,2vh,18px) 18px 0
+  }
+  .hero h2 br.dk{display:none}
+  .hero p{grid-row:3;font-size:clamp(13px,3.8vw,16px);line-height:1.4;opacity:1;max-width:none;margin:8px 18px 14px}
+  .formcard{
+    grid-row:4;margin:0;padding:14px 18px;border-radius:0;
+    display:flex;flex-direction:column;justify-content:center;align-self:stretch
+  }
+  .formcard h1{font-size:21px;margin:0 0 2px}
   .formcard p.sub{display:none}
-  .formcard label{margin:8px 0 3px;font-size:13px}
-  .formcard input{padding:9px 12px}
-  .formcard .warn{font-size:12px;padding:7px 10px;margin-top:10px}
+  .formcard label{margin:10px 0 4px;font-size:14px}
+  .formcard input{padding:10px 12px;border-radius:8px}
+  .formcard .agree input{padding:0}
+  .formcard .warn{font-size:13px;padding:8px 10px;margin-top:12px;line-height:1.4}
+  .formcard .agree{margin-top:10px}
   .formcard .err{margin-top:6px;min-height:0}
-  .formcard .btn{width:100%;margin-top:8px}
+  .formcard .btn{width:100%;margin-top:10px;border-radius:8px;padding:12px 16px}
+  .road{grid-row:5;margin:0;line-height:0}
+  .road img{width:100%;height:auto;display:block}
+}
+
+/* Layar HP pendek: padatkan agar tetap 1 layar */
+@media(max-width:820px) and (max-height:720px){
+  .hero .herologo{max-height:42px;margin-top:12px}
+  .hero h2{font-size:clamp(20px,6.2vw,26px)}
+  .hero p{font-size:13px;margin:6px 18px 10px}
+  .formcard{padding:10px 18px}
+  .formcard h1{font-size:18px}
+  .formcard label{margin:7px 0 3px;font-size:13px}
+  .formcard input{padding:8px 12px}
+  .formcard .warn{font-size:12px;padding:6px 9px;margin-top:8px}
+  .formcard .agree{font-size:13px;margin-top:8px}
+  .formcard .btn{padding:10px 16px;margin-top:8px}
+}
+@media(max-width:820px) and (max-height:600px){
+  .hero p{display:none}
+  .hero h2{margin-bottom:8px}
 }
 </style>
 </head>
-<body>
+<body data-v="login">
 <header>
   <div class="brand"><img src="logo-sdc.png" alt="Scania · 70 Tahun Astra · United Tractors"></div>
   <div id="who" hidden></div>
@@ -117,7 +155,7 @@ input.bad{border-color:var(--bad)}
   <section id="login" class="loginwrap">
     <div class="hero">
       <img class="herologo" src="logo-sdc.png" alt="">
-      <h2>SCANIA DRIVER<br>COMPETITION<br>2026</h2>
+      <h2>SCANIA DRIVER<br>COMPETITION<br class="dk"> 2026</h2>
       <p>Uji pengetahuan dan keterampilan Anda sebagai pengemudi profesional Scania truk dan bus.</p>
       <div class="road" aria-hidden="true"><img src="logo-road.png" alt=""></div>
     </div>
@@ -219,7 +257,7 @@ var S = null, sent = false, armed = false, timerId = null, autoId = null, retryI
 var KEY = 'scania_sesi_v1';
 var AUTOSAVE_MS = 5 * 60 * 1000;
 function $(id){ return document.getElementById(id); }
-function show(id){ ['login','exam','done'].forEach(function(x){ $(x).hidden = (x !== id); }); }
+function show(id){ document.body.setAttribute('data-v', id); ['login','exam','done'].forEach(function(x){ $(x).hidden = (x !== id); }); }
 function err(m, bad){
   var e = $('err'); e.textContent = m || ''; e.className = 'err' + (m ? ' show' : '');
   ['nama','pw'].forEach(function(id){ $(id).classList.toggle('bad', !!(m && bad)); });
