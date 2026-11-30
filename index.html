@@ -88,9 +88,13 @@ input.bad{border-color:var(--bad)}
 @media(max-width:820px){
   main{padding:10px 10px 24px}
   header{padding:8px 12px}
-  .brand img{height:26px}
+  .brand img{height:auto;width:100%;max-width:300px}
   .loginwrap{grid-template-columns:1fr;margin:auto;border-radius:12px}
-  .hero{display:none}
+  .hero{padding:22px 20px 0;gap:10px}
+  .hero .herologo{display:none}
+  .hero h2{font-size:clamp(24px,7.4vw,32px);margin:0}
+  .hero p{font-size:14px;opacity:.9;max-width:none}
+  .road{margin:6px -20px 0}
   .formcard{padding:14px 16px 16px}
   .formcard h1{font-size:19px}
   .formcard p.sub{display:none}
