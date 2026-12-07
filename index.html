@@ -72,6 +72,12 @@ input.bad{border-color:var(--bad)}
 .modal .card{max-width:400px;width:100%}
 .modal .row{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
 
+/* ===== Pembatasan screenshot / salin / cetak ===== */
+@media print{body{display:none!important}}
+#exam{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body.tutup #exam{visibility:hidden}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--bad);color:#fff;padding:10px 16px;border-radius:8px;z-index:20;font-size:14px;font-weight:600;max-width:90%;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+
 /* ===== Header: logo ===== */
 .brand{display:flex;align-items:center}
 .brand img{display:block;height:34px;width:auto;max-width:100%}
@@ -171,7 +177,7 @@ input.bad{border-color:var(--bad)}
           <svg id="eyeOff" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden><path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a19.8 19.8 0 0 1 5.06-5.94M9.9 4.24A10.9 10.9 0 0 1 12 4c7 0 11 7 11 7a19.9 19.9 0 0 1-3.17 4.19M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></svg>
         </button>
       </div>
-      <div class="warn" id="rule">Selama ujian berlangsung, jangan pindah tab atau jendela. Jawaban akan terkirim otomatis dan ujian berakhir.</div>
+      <div class="warn" id="rule">Selama ujian berlangsung, jangan pindah tab atau jendela. Jawaban akan terkirim otomatis dan ujian berakhir. Screenshot, salin, dan cetak soal tidak diizinkan dan dicatat oleh panitia.</div>
       <label class="agree" for="agree"><input type="checkbox" id="agree"><span>Saya sudah membaca dan memahami konsekuensi di atas.</span></label>
       <div class="err" id="err" role="alert"></div>
       <button class="btn" id="btnLogin" onclick="doLogin()" disabled>Mulai ujian</button>
@@ -219,14 +225,16 @@ input.bad{border-color:var(--bad)}
     <p class="sub" id="cText" style="margin:8px 0 0"></p>
     <div class="row">
       <button class="btn alt" onclick="$('confirm').hidden=true">Kembali mengerjakan</button>
-      <button class="btn go" onclick="$('confirm').hidden=true;selesai('')">Kirim</button>
+      <button class="btn go" onclick="$('confirm').hidden=true;selesai('','tombol_kirim')">Kirim</button>
     </div>
   </div>
 </div>
 
+<div class="toast" id="toast" role="status" hidden></div>
+
 <script>
 // Alamat web app Apps Script (hasil Deploy). Halaman ini bisa di-host di GitHub Pages.
-var API_URL = 'https://script.google.com/macros/s/AKfycbwIwjMMcaCzMf6uWRg5VsP_nkwz9no2c7YBoA9U2NGjwBAlLzH4D8vg73039G17TVDO/exec';
+var API_URL = 'https://script.google.com/macros/s/AKfycbwvAQv3P02Ibx7mXqUCClvHUxD3tz5RYC2KFnrDa9o5-ak3Hbjn4XeneWgAYKD03B88/exec';
 
 try{ fetch(API_URL, { mode: 'no-cors' }); }catch(e){}   // bangunkan server Apps Script sebelum peserta login
 
@@ -287,6 +295,35 @@ function simpanLokal(){
 function hapusLokal(){ tuntas = true; try{ localStorage.removeItem(KEY); }catch(e){} }
 var KEY2 = 'scania_terkunci_v1';
 
+// ===== Log kejadian (ikut tersimpan di perangkat dan dikirim ke server saat selesai) =====
+var LOGMAX = 200, lastCat = {};
+function catat(e, d){
+  if(!S) return;
+  var now = Date.now();
+  if(e.indexOf('blok_') === 0){                       // kejadian blokir yang beruntun tidak dicatat berulang
+    if(now - (lastCat[e] || 0) < 3000) return;
+    lastCat[e] = now;
+  }
+  S.log = S.log || [];
+  if(S.log.length >= LOGMAX) S.log.splice(1, 1);      // entri pertama (login) selalu dipertahankan
+  S.log.push({ t: now, e: e, d: String(d == null ? '' : d).slice(0, 200) });
+  simpanLokal();
+}
+window.addEventListener('error', function(ev){ catat('error_js', (ev.message || '') + ' @' + (ev.lineno || '')); });
+window.addEventListener('unhandledrejection', function(ev){
+  var r = ev.reason; catat('error_promise', (r && r.message) || r);
+});
+window.addEventListener('offline', function(){ catat('offline'); });
+window.addEventListener('online', function(){ catat('online'); });
+
+function infoKirim(){
+  return {
+    pemicu: S.pemicu || '', log: S.log || [], capture: S.capture || 0,
+    ua: navigator.userAgent, online: navigator.onLine, t: Date.now(),
+    layar: (window.screen ? screen.width + 'x' + screen.height : '')
+  };
+}
+
 // ===== Tahan layar tetap menyala selama ujian (layar redup/tidur dianggap meninggalkan halaman) =====
 var wl = null;
 function kunciLayar(){
@@ -300,6 +337,49 @@ function kunciLayar(){
 }
 function lepasLayar(){ try{ if(wl){ wl.release(); wl = null; } }catch(e){} }
 document.addEventListener('visibilitychange', function(){ if(!document.hidden) kunciLayar(); });
+
+// ===== Pembatasan screenshot, salin, cetak (dicatat, tanpa auto-submit) =====
+// Catatan: screenshot lewat tombol fisik HP, rekam layar, dan foto layar dengan kamera tidak bisa dideteksi browser.
+
+var toastId = null, tutupId = null;
+function toast(m){
+  var t = $('toast'); t.textContent = m; t.hidden = false;
+  clearTimeout(toastId); toastId = setTimeout(function(){ t.hidden = true; }, 5000);
+}
+function tutupSementara(){
+  document.body.classList.add('tutup');
+  clearTimeout(tutupId); tutupId = setTimeout(function(){ document.body.classList.remove('tutup'); }, 1500);
+}
+function terdeteksi(jenis){
+  if(!S || sent) return;
+  S.capture = (S.capture || 0) + 1;
+  catat('capture_' + jenis);
+  tutupSementara();
+  toast('Screenshot tidak diizinkan dan tercatat oleh panitia.');
+  simpanLokal();
+}
+document.addEventListener('keyup', function(e){
+  if(e.key === 'PrintScreen' && S && !sent){
+    try{ var p = navigator.clipboard.writeText(' '); if(p && p.catch) p.catch(function(){}); }catch(x){}
+    terdeteksi('printscreen');
+  }
+});
+document.addEventListener('keydown', function(e){
+  if(!S || sent) return;
+  var k = (e.key || '').toLowerCase();
+  var mac = e.metaKey && e.shiftKey && (e.code === 'Digit3' || e.code === 'Digit4' || e.code === 'Digit5');
+  var win = e.metaKey && e.shiftKey && e.code === 'KeyS';
+  var cetak = (e.ctrlKey || e.metaKey) && (k === 'p' || k === 's' || k === 'u');
+  var dev = e.key === 'F12' || (e.ctrlKey && e.shiftKey && (k === 'i' || k === 'j' || k === 'c'));
+  if(mac || win) terdeteksi('shortcut');
+  if(cetak || dev){ e.preventDefault(); catat('blok_shortcut', k); }
+});
+['contextmenu','copy','cut','dragstart','selectstart'].forEach(function(ev){
+  document.addEventListener(ev, function(e){
+    if(S && !sent && !(e.target && /input|textarea/i.test(e.target.tagName))){ e.preventDefault(); catat('blok_' + ev); }
+  });
+});
+window.addEventListener('beforeprint', function(){ terdeteksi('print'); });
 
 // Acak (Fisher-Yates) memakai crypto agar tiap peserta & tiap buka berbeda.
 function rnd(n){ return crypto.getRandomValues(new Uint32Array(1))[0] % n; }
@@ -334,7 +414,8 @@ function doLogin(){
       }));
       S = { token: r.token, soal: acak, jawab: acak.map(function(){ return null; }), i: 0,
             end: Date.now() + r.sisaDetik * 1000, auto: r.autoSubmit, maks: r.maks, sisa: r.sisaPercobaan,
-            nama: r.nama, perusahaan: r.perusahaan, kategori: r.kategori, antrian: {} };
+            nama: r.nama, perusahaan: r.perusahaan, kategori: r.kategori, antrian: {},
+            log: [], capture: 0, pemicu: '' };
       // Login ulang ke sesi yang masih berjalan: tandai soal yang sudah tersimpan di server.
       if(r.jawaban){
         acak.forEach(function(q, i){ if(r.jawaban[q.idx]) S.jawab[i] = r.jawaban[q.idx]; });
@@ -342,6 +423,8 @@ function doLogin(){
         S.i = pertama < 0 ? 0 : pertama;
       }
       sent = false; lastWhy = ''; tuntas = false;
+      catat('login', navigator.userAgent);
+      if(r.jawaban && r.jawaban.some(function(x){ return x; })) catat('sesi_dilanjutkan');
       $('pw').value = ''; $('pw').type = 'password'; $('agree').checked = false;
       simpanLokal();
       mulai();
@@ -353,6 +436,8 @@ function doLogin(){
 // Menampilkan layar ujian (dipakai saat login baru maupun saat dipulihkan setelah refresh).
 function mulai(){
   S.antrian = S.antrian || {};
+  S.log = S.log || []; S.capture = S.capture || 0;
+  catat('mulai_atau_pulih');
   var w = $('who'); w.innerHTML = ''; w.hidden = false;
   w.appendChild(document.createTextNode(S.nama || ''));
   var sm = document.createElement('small'); sm.textContent = (S.perusahaan || '') + (S.kategori ? ' · ' + S.kategori : ''); w.appendChild(sm);
@@ -398,6 +483,7 @@ function semuaGambar(){
 function gambarGagal(u){   // gambar yang sedang tampil gagal: muat ulang lalu tampilkan lagi
   if(!S || sent || (imgWait[u] && Date.now() - imgWait[u] < 5000)) return;
   imgWait[u] = Date.now();
+  catat('gambar_gagal', String(u).slice(-60));
   muatGambar(u, function(ok){ if(ok && S && !sent) render(); });
 }
 function pramuat(){
@@ -464,6 +550,7 @@ function kirimAntrian(){
     })
     .withFailureHandler(function(){
       mengirim = false;
+      catat('gagal_simpan_soal', 'soal ' + idx);
       status('Sinyal bermasalah, jawaban dikirim ulang otomatis...');
       clearTimeout(antrianId); antrianId = setTimeout(kirimAntrian, 4000);
     })
@@ -496,7 +583,7 @@ function tick(){
   var left = Math.max(0, Math.round((S.end - Date.now()) / 1000));
   $('timer').textContent = fmt(left);
   $('timer').className = left <= 300 ? 'low' : '';
-  if(left <= 0) selesai('waktu habis');
+  if(left <= 0) selesai('waktu habis', 'timer');
 }
 
 function render(){
@@ -545,17 +632,22 @@ function tanya(){
 // Refresh TIDAK dianggap pindah tab: pengecekan ditunda sebentar (saat refresh halaman sudah hilang
 // sebelum pengecekan jalan), dan pagehide hanya menyimpan data.
 var pendingLeave = false;
-function leave(){ pendingLeave = false; if(armed && S && S.auto && !sent) selesai('pindah tab/jendela'); }
+function leave(sumber){
+  pendingLeave = false;
+  if(armed && S && S.auto && !sent) selesai('pindah tab/jendela', sumber);
+}
 document.addEventListener('visibilitychange', function(){
+  if(S && !sent) catat(document.hidden ? 'tab_hidden' : 'tab_visible');
   if(document.hidden){
     pendingLeave = true;
-    setTimeout(function(){ if(pendingLeave) leave(); }, 700);
+    setTimeout(function(){ if(pendingLeave) leave('visibility'); }, 700);
   } else if(pendingLeave){
-    leave();   // timer sempat dibekukan browser (mis. pindah aplikasi di HP)
+    leave('visibility');   // timer sempat dibekukan browser (mis. pindah aplikasi di HP)
   }
 });
 window.addEventListener('blur', function(){
-  setTimeout(function(){ if(!document.hasFocus()) leave(); }, 700);
+  if(S && !sent) catat('window_blur');
+  setTimeout(function(){ if(!document.hasFocus()) leave('blur'); }, 700);
 });
 window.addEventListener('pagehide', function(){ simpanLokal(); });
 
@@ -574,9 +666,12 @@ function tampilKirim(alasan){
   show('done');
 }
 
-function selesai(alasan){
+// pemicu: tombol_kirim | timer | timer_saat_tertutup | visibility | blur
+function selesai(alasan, pemicu){
   if(sent) return;
   sent = true; lastWhy = alasan;
+  S.pemicu = pemicu || (alasan === 'waktu habis' ? 'timer' : alasan ? 'keluar' : 'tombol_kirim');
+  catat('selesai', S.pemicu + (alasan ? ' / ' + alasan : ''));
   // Waktu habis: jawaban tidak dikirim ulang. Server menilai dari jawaban per soal yang sudah tersimpan:
   // nilai = jumlah benar / total soal x 100.
   S.final = (alasan === 'waktu habis') ? null : jawabAsli();
@@ -614,10 +709,11 @@ function kirim(alasan, n){
       $('back').hidden = false;
     })
     .withFailureHandler(function(e){
+      catat('gagal_kirim_final', 'percobaan ' + n + ': ' + (e && e.message));
       if(n < 3){ setTimeout(function(){ kirim(alasan, n + 1); }, 2000); return; }
       gagal(e.message, true);
     })
-    .submit(S.token, S.final, alasan);
+    .submit(S.token, S.final, alasan, infoKirim());
 }
 function gagal(m, jaringan){
   muter(false);
@@ -646,16 +742,18 @@ function kirimUlang(){
   try{ d = JSON.parse(raw); }catch(e){}
   if(!d || !d.S || !d.S.token || !d.S.soal){ hapusLokal(); return; }
   S = d.S;
+  S.log = S.log || []; S.capture = S.capture || 0;
   if(d.sent){                       // sudah waktunya kirim tapi belum berhasil -> kirim ulang
     sent = true; lastWhy = d.why || '';
     if(lastWhy !== 'waktu habis' && !S.final) S.final = jawabAsli();
     if(lastWhy === 'waktu habis') S.final = null;
+    catat('pulih_kirim_ulang', S.pemicu || '');
     tampilKirim(lastWhy);
     kirim(lastWhy, 0);
     return;
   }
   if(S.end <= Date.now()){          // waktu habis selagi halaman tertutup -> tutup ujian & ambil nilai
-    selesai('waktu habis');
+    selesai('waktu habis', 'timer_saat_tertutup');
     return;
   }
   mulai();                          // lanjut dari nomor terakhir
